@@ -5,3 +5,5 @@ App_Data/
 .env
 .env.*
 !.env.example
+.dbLogic.md
+.appLogic.md
