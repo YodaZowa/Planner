@@ -1,0 +1,112 @@
+﻿@page "/clienti"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject PlannerWorkspace Workspace
+@inject NavigationManager Navigation
+
+<PageTitle>Clienți · Planner</PageTitle>
+
+<div class="page-heading">
+    <h1>Clienți</h1>
+    @if (!_creating)
+    {
+        <button class="btn button button-primary" @onclick="StartCreate">Client nou</button>
+    }
+</div>
+
+@if (_creating)
+{
+    <section class="work-card form-card" aria-labelledby="new-client">
+        <h2 id="new-client">Client nou</h2>
+        <EditForm Model="_form" OnValidSubmit="CreateAsync" class="work-form">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+            @if (_error is not null)
+            {
+                <p class="form-error" role="alert">@_error</p>
+            }
+            <div class="field">
+                <label for="client-name">Nume</label>
+                <InputText class="form-control" id="client-name" @bind-Value="_form.Name" maxlength="200" required />
+            </div>
+            <div class="field">
+                <label for="client-description">Descriere</label>
+                <InputTextArea class="form-control" id="client-description" @bind-Value="_form.Description" rows="3" />
+            </div>
+            <div class="form-actions">
+                <button class="btn button button-primary" type="submit" disabled="@_saving">Creează clientul</button>
+                <button class="btn button button-quiet" type="button" @onclick="CancelCreate" disabled="@_saving">Anulează</button>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@if (_clients is null)
+{
+    <p role="status">Se încarcă clienții…</p>
+}
+else if (_clients.Count == 0)
+{
+    <p class="work-card empty-state">Adaugă un client pentru a începe un proiect.</p>
+}
+else
+{
+    <ul class="record-list">
+        @foreach (var client in _clients)
+        {
+            <li class="work-card record-card" @key="client.Id">
+                <div class="record-title">
+                    <span class="record-mark" aria-hidden="true"><i class="bi bi-people"></i></span>
+                    <a href="@($"/clienti/{client.Id}")">@(client.Name ?? "Client fără nume")</a>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(client.Description))
+                {
+                    <p>@client.Description</p>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private ClientForm _form = new();
+    private List<ClientRow>? _clients;
+    private bool _creating;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync() => _clients = await Workspace.GetClientsAsync();
+
+    private void StartCreate()
+    {
+        _form = new();
+        _error = null;
+        _creating = true;
+    }
+
+    private void CancelCreate() => _creating = false;
+
+    private async Task CreateAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var id = await Workspace.CreateClientAsync(_form);
+            Navigation.NavigateTo($"/clienti/{id}");
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

@@ -1,0 +1,43 @@
+<section class="dashboard-tile dashboard-panel" aria-labelledby="@HeadingId">
+    <div class="dashboard-panel-heading">
+        <div>
+            <h2 id="@HeadingId">@(ShowInProgress ? "Cele mai multe în lucru" : "Proiecte cu cele mai multe taskuri")</h2>
+            <p>@(ShowInProgress ? "Taskuri în lucru pe proiect" : "Total taskuri pe proiect")</p>
+        </div>
+        <i class="bi @(ShowInProgress ? "bi-kanban" : "bi-bar-chart") dashboard-panel-icon" aria-hidden="true"></i>
+    </div>
+    @if (Projects.Count == 0)
+    {
+        <p class="dashboard-empty">@(ShowInProgress ? "Nu sunt taskuri în lucru." : "Nu sunt proiecte cu taskuri.")</p>
+    }
+    else
+    {
+        var peak = Count(Projects[0]);
+        <ol class="dashboard-ranking @(ShowInProgress ? "dashboard-ranking-progress" : null)">
+            @foreach (var project in Projects)
+            {
+                var count = Count(project);
+                <li @key="project.Id">
+                    <a href="@($"/proiecte/{project.Id}")">
+                        <span class="dashboard-ranking-name">
+                            <strong>@(project.Name ?? "Proiect")</strong>
+                            <span>@(project.ClientName ?? "Client")</span>
+                        </span>
+                        <strong class="dashboard-ranking-number">@count</strong>
+                        <span class="dashboard-ranking-track" aria-hidden="true">
+                            <span style="@($"width: {count * 100L / peak}%")"></span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ol>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DashboardProject> Projects { get; set; } = [];
+    [Parameter] public bool ShowInProgress { get; set; }
+
+    private string HeadingId => ShowInProgress ? "dashboard-progress-title" : "dashboard-volume-title";
+    private int Count(DashboardProject project) => ShowInProgress ? project.InProgress : project.Total;
+}

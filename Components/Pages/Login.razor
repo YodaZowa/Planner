@@ -1,0 +1,35 @@
+@page "/login"
+@layout SignInLayout
+@attribute [AllowAnonymous]
+
+<PageTitle>Autentificare · Planner</PageTitle>
+
+<section class="login-card" aria-labelledby="login-title">
+    <h1 id="login-title">Autentificare</h1>
+    <form class="login-form" method="post" action="/auth/login" data-enhance="false">
+        <AntiforgeryToken />
+
+        @if (Invalid)
+        {
+            <p class="form-error" role="alert">Datele de autentificare sunt incorecte.</p>
+        }
+
+        <div class="field">
+            <label for="username">Nume de utilizator</label>
+            <input class="form-control" id="username" name="username" autocomplete="username" maxlength="200" required />
+        </div>
+        <div class="field">
+            <label for="password">Parolă</label>
+            <input class="form-control" id="password" name="password" type="password" autocomplete="current-password"
+                   maxlength="1024" required />
+        </div>
+        <button class="btn button button-primary login-submit" type="submit">
+            Intră în aplicație <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </button>
+    </form>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    private bool Invalid { get; set; }
+}

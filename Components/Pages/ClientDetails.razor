@@ -1,0 +1,192 @@
+﻿@page "/clienti/{ClientId:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject PlannerWorkspace Workspace
+@inject NavigationManager Navigation
+
+<PageTitle>@(_data?.Client.Name ?? "Client") · Planner</PageTitle>
+
+<a class="back-link" href="/clienti">Clienți</a>
+@if (_loading)
+{
+    <p role="status">Se încarcă proiectele…</p>
+}
+else if (_data is null)
+{
+    <h1>Client indisponibil</h1>
+}
+else
+{
+    <div class="page-heading">
+        <div>
+            <h1>@(_data.Client.Name ?? "Client fără nume")</h1>
+            @if (!string.IsNullOrWhiteSpace(_data.Client.Description))
+            {
+                <p class="page-description">@_data.Client.Description</p>
+            }
+        </div>
+        <div class="form-actions">
+            @if (_data.CanCreateProject && !_creating)
+            {
+                <button class="btn button button-primary" @onclick="StartCreate">Proiect nou</button>
+                <DeleteAction Label="Șterge clientul" Confirmation="Clientul și proiectele sale vor fi ascunse."
+                              Disabled="_saving" OnDelete="DeleteClientAsync" />
+            }
+        </div>
+    </div>
+    @if (!_creating && _error is not null)
+    {
+        <p class="form-error" role="alert">@_error</p>
+    }
+
+    <div class="section-heading view-selector" role="group" aria-label="Secțiunile clientului">
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ClientView.Projects)"
+                @onclick="() => _view = ClientView.Projects">Proiecte</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ClientView.Notes)"
+                @onclick="() => _view = ClientView.Notes">Notițe</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ClientView.Attachments)"
+                @onclick="() => _view = ClientView.Attachments">Atașamente</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ClientView.Meetings)"
+                @onclick="() => _view = ClientView.Meetings">Întâlniri</button>
+    </div>
+
+    <section aria-label="Proiecte" hidden="@(_view != ClientView.Projects)">
+        @if (_creating)
+        {
+            <section class="work-card form-card" aria-labelledby="new-project">
+                <h2 id="new-project">Proiect nou</h2>
+                <EditForm Model="_form" OnValidSubmit="CreateAsync" class="work-form">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+                    @if (_error is not null)
+                    {
+                        <p class="form-error" role="alert">@_error</p>
+                    }
+                    <ProjectFields Model="_form" />
+                    <div class="form-actions">
+                        <button class="btn button button-primary" type="submit" disabled="@_saving">Creează proiectul</button>
+                        <button class="btn button button-quiet" type="button" @onclick="CancelCreate" disabled="@_saving">Anulează</button>
+                    </div>
+                </EditForm>
+            </section>
+        }
+
+        @if (_data.Projects.Count == 0)
+        {
+            <p class="work-card empty-state">Nu sunt proiecte disponibile pentru acest client.</p>
+        }
+        else
+        {
+            <ul class="record-list">
+                @foreach (var project in _data.Projects)
+                {
+                    <li class="work-card record-card" @key="project.Id">
+                        <div class="record-title">
+                            <span class="record-mark" aria-hidden="true"><i class="bi bi-folder2"></i></span>
+                            <a href="@($"/proiecte/{project.Id}")">@(project.Name ?? "Proiect fără nume")</a>
+                            @if (project.Status is not null)
+                            {
+                                <span class="status-label">@project.Status</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(project.Description))
+                        {
+                            <p>@project.Description</p>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+    <DocumentsPanel @key="ClientId" Scope="DocumentScope.Client" OwnerId="ClientId" View="DocumentsView" />
+    <section aria-labelledby="meetings-heading" hidden="@(_view != ClientView.Meetings)">
+        <MeetingsPanel @key="ClientId" ClientId="ClientId" IsActive="@(_view == ClientView.Meetings)" />
+    </section>
+}
+
+@code {
+    [Parameter] public int ClientId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] private string? Tab { get; set; }
+
+    private ClientPageData? _data;
+    private ProjectForm _form = new();
+    private ClientView _view;
+    private bool _loading = true;
+    private bool _creating;
+    private bool _saving;
+    private string? _error;
+
+    private enum ClientView { Projects, Notes, Attachments, Meetings }
+
+    private string IsCurrent(ClientView view) => _view == view ? "true" : "false";
+
+    private DocumentView DocumentsView => _view switch
+    {
+        ClientView.Notes => DocumentView.Notes,
+        ClientView.Attachments => DocumentView.Attachments,
+        _ => DocumentView.Hidden
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _view = Tab == "intalniri" ? ClientView.Meetings : ClientView.Projects;
+        _creating = false;
+        _loading = true;
+        _data = await Workspace.GetClientAsync(ClientId);
+        _loading = false;
+    }
+
+    private void StartCreate()
+    {
+        _view = ClientView.Projects;
+        _form = new();
+        _error = null;
+        _creating = true;
+    }
+
+    private void CancelCreate() => _creating = false;
+
+    private async Task DeleteClientAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Workspace.DeleteClientAsync(ClientId);
+            Navigation.NavigateTo("/clienti");
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var id = await Workspace.CreateProjectAsync(ClientId, _form);
+            Navigation.NavigateTo($"/proiecte/{id}");
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

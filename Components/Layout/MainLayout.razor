@@ -1,0 +1,36 @@
+@inherits LayoutComponentBase
+
+<div class="workspace-shell">
+    <header class="workspace-header">
+        <a class="wordmark" href="/" aria-label="Planner, dashboard">
+            <span class="brand-mark" aria-hidden="true"><i class="bi bi-kanban"></i></span>
+            <span>Planner</span>
+        </a>
+        <AuthorizeView>
+            <Authorized>
+                <nav class="workspace-nav" aria-label="Navigare principală">
+                    <NavLink href="/" Match="NavLinkMatch.All"><i class="bi bi-grid-1x2" aria-hidden="true"></i>Dashboard</NavLink>
+                    <NavLink href="/clienti"><i class="bi bi-people" aria-hidden="true"></i>Clienți</NavLink>
+                    <NavLink href="/proiecte"><i class="bi bi-folder2-open" aria-hidden="true"></i>Proiecte</NavLink>
+                    <NavLink href="/rapoarte"><i class="bi bi-bar-chart" aria-hidden="true"></i>Rapoarte</NavLink>
+                </nav>
+                <div class="sidebar-footer">
+                    <ThemePicker />
+                    <div class="session">
+                        <span class="account-mark" aria-hidden="true"><i class="bi bi-person"></i></span>
+                        <span class="session-user">@context.User.Identity?.Name</span>
+                        <form method="post" action="/auth/logout" data-enhance="false">
+                            <AntiforgeryToken />
+                            <button class="action-icon-button" type="submit" aria-label="Deconectare" title="Deconectare">
+                                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </header>
+    <main class="workspace-content" id="workspace-content">
+        @Body
+    </main>
+</div>

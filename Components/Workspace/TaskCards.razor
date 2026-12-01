@@ -1,0 +1,64 @@
+@inject TimeProvider Clock
+
+<ul class="task-cards list-unstyled" aria-label="Taskuri">
+    @foreach (var row in Rows)
+    {
+        var overdue = row.DueDate < Today && row.Status is not ("Finalizat" or "Renunțat");
+        <li @key="row.Id">
+            <button class="task-card @(overdue ? "task-card-overdue" : "")"
+                    type="button" aria-haspopup="dialog" aria-expanded="@(SelectedId == row.Id ? "true" : "false")"
+                    @onclick="() => OnOpen.InvokeAsync(row.Id)">
+                <span class="task-card-header">
+                    <span class="task-identity">
+                        <span class="record-mark" aria-hidden="true"><i class="bi bi-check2-square"></i></span>
+                        <span class="task-context">
+                            <span class="task-title">@(row.Title ?? "Task fără titlu")</span>
+                            <span class="task-path">@(row.ClientName ?? "Client") / @(row.ProjectName ?? "Proiect")</span>
+                            @if (row.ParentTitle is not null)
+                            {
+                                <span class="task-parent">Subtask din @row.ParentTitle</span>
+                            }
+                        </span>
+                    </span>
+                    <span class="task-deadline">
+                        @if (row.DueDate is DateOnly dueDate)
+                        {
+                            <time datetime="@dueDate.ToString("yyyy-MM-dd")">
+                                <i class="bi bi-calendar3" aria-hidden="true"></i> @dueDate.ToString("dd.MM.yyyy")
+                            </time>
+                        }
+                        else
+                        {
+                            <span>Fără termen</span>
+                        }
+                        @if (overdue)
+                        {
+                            <span class="late-label">Întârziat</span>
+                        }
+                        @if (ShowCompletionDate && row.CompletedAt is DateOnly completedAt)
+                        {
+                            <span class="task-completed">Finalizat pe @completedAt.ToString("dd.MM.yyyy")</span>
+                        }
+                    </span>
+                </span>
+                <span class="task-card-meta">
+                    <span class="status-label">@(row.Status ?? "Fără status")</span>
+                    <span class="category-label">@(row.Category ?? "Fără categorie")</span>
+                    <span class="priority-label @(row.Priority == "Urgent" ? "urgent-label" : "")">
+                        @(row.Priority ?? "Fără prioritate")
+                    </span>
+                    <i class="bi bi-arrow-up-right card-open-mark" aria-hidden="true"></i>
+                </span>
+            </button>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TaskRow> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<int> OnOpen { get; set; }
+    [Parameter] public int? SelectedId { get; set; }
+    [Parameter] public bool ShowCompletionDate { get; set; }
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+}

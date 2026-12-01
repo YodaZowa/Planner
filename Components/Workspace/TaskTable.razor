@@ -1,0 +1,72 @@
+@inject TimeProvider Clock
+
+@if (Rows.Count == 0)
+{
+    <p class="work-card empty-state">@EmptyText</p>
+}
+else
+{
+    <div class="work-card table-scroll">
+        <table class="table task-table mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Task</th>
+                    <th scope="col">Categorie</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Prioritate</th>
+                    <th scope="col">Termen</th>
+                    <th scope="col">Acțiuni</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Rows)
+                {
+                    var title = row.Title ?? "Task fără titlu";
+                    var actionsDisabled = Deleting || !row.CanEdit;
+                    <tr @key="row.Id">
+                        <td>
+                            <button type="button" class="text-button" @onclick="() => OnOpen.InvokeAsync(row.Id)">
+                                @title
+                            </button>
+                            @if (row.ParentTitle is not null)
+                            {
+                                <small>Subtask din @row.ParentTitle</small>
+                            }
+                        </td>
+                        <td>@(row.Category ?? "—")</td>
+                        <td><span class="status-label">@(row.Status ?? "—")</span></td>
+                        <td>@(row.Priority ?? "—")</td>
+                        <td class="date-cell">
+                            @(row.DueDate?.ToString("dd.MM.yyyy") ?? "—")
+                            @if (row.DueDate < Today && row.Status is not ("Finalizat" or "Renunțat"))
+                            {
+                                <small class="deadline-late">Întârziat</small>
+                            }
+                        </td>
+                        <td>
+                            <div class="task-row-actions">
+                                <EditAction Label="@($"Editează {title}")" Disabled="actionsDisabled"
+                                            OnEdit="() => OnOpen.InvokeAsync(row.Id)" />
+                                <DeleteAction Label="@($"Șterge {title}")" Disabled="actionsDisabled"
+                                              Confirmation="@(row.ParentId is null
+                                                  ? "Taskul și subtaskurile sale vor fi ascunse."
+                                                  : "Subtaskul va fi ascuns.")"
+                                              OnDelete="() => OnDelete.InvokeAsync(row)" />
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TaskRow> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<int> OnOpen { get; set; }
+    [Parameter, EditorRequired] public EventCallback<TaskRow> OnDelete { get; set; }
+    [Parameter] public bool Deleting { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Nu sunt taskuri de afișat.";
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+}

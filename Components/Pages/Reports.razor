@@ -1,0 +1,149 @@
+﻿@page "/rapoarte"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject PlannerWorkspace Workspace
+
+<PageTitle>Rapoarte · Planner</PageTitle>
+
+<div class="report-page">
+    <div class="page-heading">
+        <h1>Rapoarte</h1>
+        <div class="field report-filter">
+            <label for="report-project">Proiect</label>
+            <select class="form-select" id="report-project" value="@_projectId" @onchange="ChangeProjectAsync" disabled="@_loading">
+                <option value="">Toate proiectele</option>
+                @foreach (var project in _projects)
+                {
+                    <option value="@project.Id">@project.Label</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    <div class="view-selector" role="group" aria-label="Alege raportul">
+        <button class="btn button button-quiet" type="button" aria-pressed="@(!_completedReport ? "true" : "false")"
+                disabled="@_loading" @onclick="() => ChangeReportAsync(false)">Întârzieri și urgențe</button>
+        <button class="btn button button-quiet" type="button" aria-pressed="@(_completedReport ? "true" : "false")"
+                disabled="@_loading" @onclick="() => ChangeReportAsync(true)">Finalizate după termen</button>
+    </div>
+
+    @if (_loading)
+    {
+        <p role="status">Se încarcă raportul…</p>
+    }
+    else
+    {
+        <div class="report-totals">
+            @foreach (var total in _totals)
+            {
+                <button type="button" class="report-total work-card @(total.Count > 0 ? MetricTone(total.Metric) : null)"
+                        @key="total.Metric"
+                        aria-expanded="@(_selectedMetric == total.Metric ? "true" : "false")"
+                        aria-controls="report-results" @onclick="() => SelectMetric(total.Metric)">
+                    <span class="report-total-label">
+                        <span class="record-mark" aria-hidden="true">
+                            <i class="bi @MetricIcon(total.Metric)"></i>
+                        </span>
+                        @total.Label
+                        <i class="bi bi-arrow-up-right card-open-mark" aria-hidden="true"></i>
+                    </span>
+                    <strong>@total.Count</strong>
+                </button>
+            }
+        </div>
+    }
+
+    <section id="report-results" aria-label="Taskurile raportului">
+        @if (_selectedMetric is ReportMetric metric)
+        {
+            <h2 class="section-heading">@_totals.FirstOrDefault(total => total.Metric == metric)?.Label</h2>
+            <TaskList @key="(_projectId, metric)"
+                      LoadPage="(filters, page) => Workspace.GetReportTasksAsync(_projectId, metric, filters, page)"
+                      RefreshVersion="_taskListVersion" EmptyText="Nu sunt taskuri pentru acest total." Context="rows">
+                <TaskCards Rows="rows" SelectedId="_taskId" OnOpen="OpenTask" ShowCompletionDate="_completedReport" />
+            </TaskList>
+        }
+    </section>
+</div>
+
+@if (_taskId is int taskId)
+{
+    <TaskPanel @key="taskId" TaskId="taskId" OnClose="CloseTask" OnOpen="OpenTask" OnSaved="RefreshTasksAsync" />
+}
+
+@code {
+    private List<Choice> _projects = [];
+    private List<ReportTotal> _totals = [];
+    private int _taskListVersion;
+    private int? _projectId;
+    private int? _taskId;
+    private ReportMetric? _selectedMetric;
+    private bool _completedReport;
+    private bool _loading = true;
+
+    private static string MetricIcon(ReportMetric metric) => metric switch
+    {
+        ReportMetric.Overdue => "bi-clock-history",
+        ReportMetric.Urgent => "bi-exclamation-circle",
+        _ => "bi-check2-circle"
+    };
+
+    private static string? MetricTone(ReportMetric metric) => metric switch
+    {
+        ReportMetric.Overdue => "metric-overdue",
+        ReportMetric.Urgent => "metric-urgent",
+        _ => null
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _projects = await Workspace.GetReportProjectsAsync();
+        await RefreshAsync();
+    }
+
+    private async Task ChangeProjectAsync(ChangeEventArgs args)
+    {
+        if (_loading) return;
+        _projectId = int.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        _taskId = null;
+        await RefreshAsync();
+    }
+
+    private async Task ChangeReportAsync(bool completed)
+    {
+        if (_loading || _completedReport == completed) return;
+        _completedReport = completed;
+        _selectedMetric = null;
+        _taskId = null;
+        await RefreshAsync();
+    }
+
+    private void SelectMetric(ReportMetric metric)
+    {
+        if (_loading) return;
+        _selectedMetric = _selectedMetric == metric ? null : metric;
+        _taskId = null;
+    }
+
+    private async Task RefreshTasksAsync()
+    {
+        await RefreshAsync();
+        _taskListVersion++;
+    }
+
+    private async Task RefreshAsync()
+    {
+        _loading = true;
+        try
+        {
+            _totals = await Workspace.GetReportTotalsAsync(_projectId, _completedReport);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenTask(int taskId) => _taskId = taskId;
+    private void CloseTask() => _taskId = null;
+}

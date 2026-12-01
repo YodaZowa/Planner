@@ -1,0 +1,90 @@
+﻿<div class="field">
+    <label for="task-title">Titlu</label>
+    <InputText class="form-control" id="task-title" @bind-Value="Model.Title" maxlength="200" required />
+</div>
+<div class="field">
+    <label for="task-description">Descriere</label>
+    <InputTextArea class="form-control" id="task-description" @bind-Value="Model.Description" rows="3" />
+</div>
+<div class="field-grid">
+    <div class="field">
+        <label for="task-category">Categorie</label>
+        <InputSelect class="form-select" id="task-category" @bind-Value="Model.BucketId" required>
+            <option value="">Alege categoria</option>
+            @if (Model.BucketId is int category && !Choices.Categories.Any(choice => choice.Id == category))
+            {
+                <option value="@category">@(Current?.Category ?? "Categorie indisponibilă")</option>
+            }
+            @foreach (var choice in Choices.Categories)
+            {
+                <option value="@choice.Id">@choice.Label</option>
+            }
+        </InputSelect>
+        @if (Current is null && Choices.Categories.Any(choice => choice.Id == Model.BucketId &&
+            PlannerWorkspace.CanRecordDeployment(choice.Label)))
+        {
+            <small class="muted">Checklistul va include „@PlannerWorkspace.ClientDeployTitle”.</small>
+        }
+    </div>
+    <div class="field">
+        <label for="task-due-date">Termen</label>
+        <InputDate class="form-control" id="task-due-date" @bind-Value="Model.DueDate" />
+    </div>
+    <div class="field">
+        <label for="task-priority">Prioritate</label>
+        <InputSelect class="form-select" id="task-priority" @bind-Value="Model.PriorityId">
+            <option value="">Fără prioritate</option>
+            @if (Model.PriorityId is int priority && !Choices.Priorities.Any(choice => choice.Id == priority))
+            {
+                <option value="@priority">@(Current?.Priority ?? "Prioritate indisponibilă")</option>
+            }
+            @foreach (var choice in Choices.Priorities)
+            {
+                <option value="@choice.Id">@choice.Label</option>
+            }
+        </InputSelect>
+    </div>
+    @if (Current is not null)
+    {
+        <div class="field">
+            <label for="task-status">Status</label>
+            <InputSelect class="form-select" id="task-status" @bind-Value="Model.StatusId">
+                @if (Model.StatusId is null)
+                {
+                    <option value="">Alege statusul</option>
+                }
+                @if (Model.StatusId is int status && !Choices.Statuses.Any(choice => choice.Id == status))
+                {
+                    <option value="@status">@(Current.Status ?? "Status indisponibil")</option>
+                }
+                @foreach (var choice in Choices.Statuses)
+                {
+                    <option value="@choice.Id">@choice.Label</option>
+                }
+            </InputSelect>
+        </div>
+    }
+</div>
+<fieldset class="request-fields">
+    <legend>Solicitare</legend>
+    <div class="field-grid">
+        <div class="field">
+            <label for="requested-by">Solicitat de</label>
+            <InputText class="form-control" id="requested-by" @bind-Value="Model.RequestedBy" maxlength="200" />
+        </div>
+        <div class="field">
+            <label for="requested-on">Data solicitării</label>
+            <InputDate class="form-control" id="requested-on" @bind-Value="Model.RequestedOn" />
+        </div>
+    </div>
+    <div class="field">
+        <label for="request-reason">Motiv</label>
+        <InputTextArea class="form-control" id="request-reason" @bind-Value="Model.RequestReason" rows="2" />
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public TaskForm Model { get; set; } = default!;
+    [Parameter, EditorRequired] public TaskChoices Choices { get; set; } = default!;
+    [Parameter] public TaskRow? Current { get; set; }
+}

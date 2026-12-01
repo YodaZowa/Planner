@@ -1,0 +1,17 @@
+services:
+  planner:
+    build: .
+    ports:
+      - "127.0.0.1:${PLANNER_PORT:-5185}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${PLANNER_ENVIRONMENT:-Development}
+      ConnectionStrings__Planner: ${PLANNER_CONNECTION_STRING:?Setează PLANNER_CONNECTION_STRING în .env sau în mediul shell}
+      TZ: ${PLANNER_TIMEZONE:-Europe/Bucharest}
+    volumes:
+      - type: bind
+        source: ${PLANNER_ATTACHMENTS_DIR:-./App_Data/attachments}
+        target: /var/lib/planner/attachments
+      - data-protection:/home/app/.aspnet/DataProtection-Keys
+
+volumes:
+  data-protection:

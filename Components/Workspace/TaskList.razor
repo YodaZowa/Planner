@@ -1,0 +1,160 @@
+@inject PlannerWorkspace Workspace
+
+@if (_choices is not null)
+{
+    <form class="work-card task-filters" aria-label="Filtre taskuri" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+        <fieldset disabled="@_loading">
+            <div class="task-filter-fields">
+                <div class="field">
+                    <label for="task-filter-status">Status</label>
+                    <select class="form-select" id="task-filter-status" @bind="_statusId">
+                        <option value="">Toate statusurile</option>
+                        @foreach (var status in _choices.Statuses)
+                        {
+                            <option value="@status.Id">@status.Label</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="task-filter-category">Categorie</label>
+                    <select class="form-select" id="task-filter-category" @bind="_categoryId">
+                        <option value="">Toate categoriile</option>
+                        @foreach (var category in _choices.Categories)
+                        {
+                            <option value="@category.Id">@category.Label</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="task-filter-priority">Prioritate</label>
+                    <select class="form-select" id="task-filter-priority" @bind="_priorityId">
+                        <option value="">Toate prioritățile</option>
+                        @foreach (var priority in _choices.Priorities)
+                        {
+                            <option value="@priority.Id">@priority.Label</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="task-filter-from">Termen de la</label>
+                    <input class="form-control" id="task-filter-from" type="date" @bind="_dueFrom"
+                           max="@(_dueTo?.ToString("yyyy-MM-dd"))" />
+                </div>
+                <div class="field">
+                    <label for="task-filter-to">Termen până la</label>
+                    <input class="form-control" id="task-filter-to" type="date" @bind="_dueTo"
+                           min="@(_dueFrom?.ToString("yyyy-MM-dd"))" />
+                </div>
+            </div>
+            <div class="form-actions task-filter-actions">
+                <button class="btn button button-primary" type="submit">Aplică filtrele</button>
+                <button class="btn button button-quiet" type="button" @onclick="ResetFiltersAsync"
+                        disabled="@(!DraftFilters.IsActive && !_filters.IsActive)">Resetează</button>
+            </div>
+        </fieldset>
+    </form>
+}
+
+<div aria-busy="@(_loading ? "true" : "false")">
+    @if (_page is null)
+    {
+        <p role="status">Se încarcă taskurile…</p>
+    }
+    else if (_page.Rows.Count == 0)
+    {
+        <p class="work-card empty-state" role="status">@(_filters.IsActive ? "Niciun task nu corespunde filtrelor." : EmptyText)</p>
+    }
+    else
+    {
+        @ChildContent(_page.Rows)
+        <div class="task-pagination">
+            <span class="muted" role="status">Taskuri @(_page.Offset + 1)–@(_page.Offset + _page.Rows.Count) din @_page.Total</span>
+            @if (_page.PageCount > 1)
+            {
+                <nav class="task-page-controls" aria-label="Paginare taskuri">
+                    <button class="btn button button-quiet" type="button" @onclick="() => LoadAsync(_page.Number - 1)"
+                            disabled="@(_loading || _page.Number == 1)">Înapoi</button>
+                    <span>Pagina @_page.Number din @_page.PageCount</span>
+                    <button class="btn button button-quiet" type="button" @onclick="() => LoadAsync(_page.Number + 1)"
+                            disabled="@(_loading || _page.Number == _page.PageCount)">Înainte</button>
+                </nav>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Func<TaskFilters, int, Task<TaskListPage>> LoadPage { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<IReadOnlyList<TaskRow>> ChildContent { get; set; } = default!;
+    [Parameter] public string EmptyText { get; set; } = "Momentan nu sunt taskuri de afișat.";
+    [Parameter] public int RefreshVersion { get; set; }
+
+    private TaskChoices? _choices;
+    private TaskListPage? _page;
+    private TaskFilters _filters = new(null, null, null, null, null);
+    private int? _statusId;
+    private int? _categoryId;
+    private int? _priorityId;
+    private DateOnly? _dueFrom;
+    private DateOnly? _dueTo;
+    private int _requestedPage = 1;
+    private int? _loadedVersion;
+    private int _loadVersion;
+    private bool _loading = true;
+
+    private TaskFilters DraftFilters => new(_statusId, _categoryId, _priorityId, _dueFrom, _dueTo);
+
+    protected override async Task OnInitializedAsync() => _choices = await Workspace.GetTaskChoicesAsync(includeInactive: true);
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_loadedVersion == RefreshVersion)
+        {
+            return Task.CompletedTask;
+        }
+
+        _loadedVersion = RefreshVersion;
+        return LoadAsync(_requestedPage);
+    }
+
+    private Task ApplyFiltersAsync()
+    {
+        if (_loading)
+        {
+            return Task.CompletedTask;
+        }
+
+        _filters = DraftFilters;
+        return LoadAsync(1);
+    }
+
+    private Task ResetFiltersAsync()
+    {
+        _statusId = _categoryId = _priorityId = null;
+        _dueFrom = _dueTo = null;
+        return ApplyFiltersAsync();
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        _requestedPage = page;
+        var version = ++_loadVersion;
+        _loading = true;
+        try
+        {
+            var result = await LoadPage(_filters, page);
+            if (version == _loadVersion)
+            {
+                _page = result;
+                _requestedPage = result.Number;
+            }
+        }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loading = false;
+            }
+        }
+    }
+}

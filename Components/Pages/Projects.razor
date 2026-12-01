@@ -1,0 +1,50 @@
+@page "/proiecte"
+@attribute [Authorize]
+@inject PlannerWorkspace Workspace
+
+<PageTitle>Proiecte · Planner</PageTitle>
+
+<div class="page-heading">
+    <h1>Proiecte</h1>
+</div>
+
+@if (_projects is null)
+{
+    <p role="status">Se încarcă proiectele…</p>
+}
+else if (_projects.Count == 0)
+{
+    <div class="work-card empty-state">Nu sunt proiecte disponibile. <a href="/clienti">Deschide lista de clienți</a>.</div>
+}
+else
+{
+    <ul class="record-list">
+        @foreach (var project in _projects)
+        {
+            <li class="work-card record-card" @key="project.Id">
+                <div class="record-title">
+                    <span class="record-mark" aria-hidden="true"><i class="bi bi-folder2"></i></span>
+                    <a href="@($"/proiecte/{project.Id}")">@(project.Name ?? "Proiect fără nume")</a>
+                    @if (project.Status is not null)
+                    {
+                        <span class="status-label">@project.Status</span>
+                    }
+                </div>
+                @if (project.ClientName is not null)
+                {
+                    <p>@project.ClientName</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(project.Description))
+                {
+                    <p>@project.Description</p>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<ProjectListRow>? _projects;
+
+    protected override async Task OnInitializedAsync() => _projects = await Workspace.GetProjectsAsync();
+}

@@ -1,0 +1,321 @@
+﻿@page "/proiecte/{ProjectId:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject PlannerWorkspace Workspace
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+@inject ILogger<ProjectDetails> Logger
+
+<PageTitle>@(_data?.Project.Name ?? "Proiect") · Planner</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Se încarcă proiectul…</p>
+}
+else if (_data is null)
+{
+    <h1>Proiect indisponibil</h1>
+    <a href="/clienti">Clienți</a>
+}
+else
+{
+    <a class="back-link" href="@($"/clienti/{_data.Project.IdClient}")">@(_data.ClientName ?? "Client")</a>
+    <div class="page-heading">
+        <div>
+            <h1>@(_data.Project.Name ?? "Proiect fără nume")</h1>
+            @if (!string.IsNullOrWhiteSpace(_data.Project.Description))
+            {
+                <p class="page-description">@_data.Project.Description</p>
+            }
+        </div>
+        <div class="form-actions">
+            @if (_data.CanEdit && _editForm is null)
+            {
+                <EditAction Label="Editează proiectul" Disabled="_saving" OnEdit="EditProject" />
+                <DeleteAction Label="Șterge proiectul" Confirmation="Proiectul și taskurile sale vor fi ascunse."
+                              Disabled="_saving" OnDelete="DeactivateAsync" />
+            }
+        </div>
+    </div>
+    @if (_editForm is null && _error is not null)
+    {
+        <p class="form-error" role="alert">@_error</p>
+    }
+
+    @if (_editForm is not null)
+    {
+        <section class="work-card form-card" aria-labelledby="edit-project">
+            <h2 id="edit-project">Detalii proiect</h2>
+            <EditForm Model="_editForm" OnValidSubmit="SaveProjectAsync" class="work-form">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                @if (_error is not null)
+                {
+                    <p class="form-error" role="alert">@_error</p>
+                }
+                <ProjectFields Model="_editForm" Statuses="_data.Statuses" CurrentStatus="_data.Status" />
+                <div class="form-actions">
+                    <button class="btn button button-primary" type="submit" disabled="@_saving">Salvează</button>
+                    <button class="btn button button-quiet" type="button" @onclick="CancelEdit" disabled="@_saving">Anulează</button>
+                </div>
+            </EditForm>
+        </section>
+    }
+    else
+    {
+        <dl class="project-meta">
+            <div><dt>Status</dt><dd>@(_data.Status ?? "—")</dd></div>
+            <div><dt>Început</dt><dd>@(_data.Project.StartDate?.ToString("dd.MM.yyyy") ?? "—")</dd></div>
+            <div><dt>Sfârșit</dt><dd>@(_data.Project.EndDate?.ToString("dd.MM.yyyy") ?? "—")</dd></div>
+        </dl>
+    }
+
+    <div class="section-heading view-selector" role="group" aria-label="Secțiunile proiectului">
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ProjectView.Tasks)"
+                @onclick="() => _view = ProjectView.Tasks">Taskuri</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ProjectView.Changelog)"
+                @onclick="ShowChangelogAsync">Changelog</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ProjectView.Notes)"
+                @onclick="() => _view = ProjectView.Notes">Notițe</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ProjectView.Attachments)"
+                @onclick="() => _view = ProjectView.Attachments">Atașamente</button>
+        <button type="button" class="btn button button-quiet" aria-pressed="@IsCurrent(ProjectView.Meetings)"
+                @onclick="() => _view = ProjectView.Meetings">Întâlniri</button>
+    </div>
+
+    <section aria-labelledby="project-tasks-heading" hidden="@(_view != ProjectView.Tasks)">
+        <div class="section-heading section-actions">
+            <h2 id="project-tasks-heading">Taskuri</h2>
+            <button class="btn button button-primary" @onclick="StartTask">Task nou</button>
+        </div>
+        @if (_taskError is not null)
+        {
+            <p class="form-error" role="alert">@_taskError</p>
+        }
+        <TaskList @key="ProjectId" LoadPage="(filters, page) => Workspace.GetProjectTasksAsync(ProjectId, filters, page)"
+                  RefreshVersion="_taskListVersion" EmptyText="Adaugă primul task al proiectului." Context="rows">
+            <TaskTable Rows="rows" OnOpen="OpenTask" OnDelete="DeleteTaskAsync" Deleting="_deletingTask" />
+        </TaskList>
+    </section>
+
+    @if (_view == ProjectView.Changelog)
+    {
+        <section aria-label="Changelog">
+            @if (_changelog is null)
+            {
+                <p role="status">Se încarcă modificările…</p>
+            }
+            else if (_changelog.Count == 0)
+            {
+                <p class="work-card empty-state">Nu sunt modificări implementate în mediul client.</p>
+            }
+            else
+            {
+                <ul class="record-list">
+                    @foreach (var entry in _changelog)
+                    {
+                        <li class="work-card record-card changelog-entry" @key="entry.TaskId">
+                            <div class="record-title">
+                                <button type="button" class="text-button" @onclick="() => OpenTask(entry.TaskId)">
+                                    @(entry.Title ?? "Task fără titlu")
+                                </button>
+                                <small>Implementat pe @TimeZoneInfo.ConvertTime(entry.ImplementedAt, Clock.LocalTimeZone).ToString("dd.MM.yyyy HH:mm")</small>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(entry.Description))
+                            {
+                                <p>@entry.Description</p>
+                            }
+                            <dl class="project-meta changelog-meta">
+                                <div><dt>Solicitat de</dt><dd>@(entry.RequestedBy ?? "—")</dd></div>
+                                <div><dt>Data solicitării</dt><dd>@(entry.RequestedOn?.ToString("dd.MM.yyyy") ?? "—")</dd></div>
+                                <div><dt>Motiv</dt><dd>@(entry.RequestReason ?? "—")</dd></div>
+                            </dl>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+    <DocumentsPanel @key="ProjectId" Scope="DocumentScope.Project" OwnerId="ProjectId" View="DocumentsView" />
+    <section aria-labelledby="meetings-heading" hidden="@(_view != ProjectView.Meetings)">
+        <MeetingsPanel @key="ProjectId" ClientId="_data.Project.IdClient!.Value" ProjectId="ProjectId"
+                       IsActive="@(_view == ProjectView.Meetings)" />
+    </section>
+}
+
+@if (_selection is not null)
+{
+    <TaskPanel @key="_selection" @ref="_taskPanel" TaskId="_selection.TaskId" ParentId="_selection.ParentId"
+               ProjectId="ProjectId" AllowSubtasks="true" OnClose="ClosePanel" OnOpen="OpenTask"
+               OnCreateSubtask="StartSubtask" OnCreated="TaskCreatedAsync" OnSaved="RefreshTasksAsync" />
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] private string? Tab { get; set; }
+
+    private ProjectPageData? _data;
+    private ProjectForm? _editForm;
+    private DateTime? _expectedModifiedAt;
+    private PanelSelection? _selection;
+    private TaskPanel? _taskPanel;
+    private int _taskListVersion;
+    private string? _error;
+    private string? _taskError;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _deletingTask;
+    private ProjectView _view;
+    private List<ChangelogEntry>? _changelog;
+
+    private enum ProjectView { Tasks, Changelog, Notes, Attachments, Meetings }
+
+    private string IsCurrent(ProjectView view) => _view == view ? "true" : "false";
+
+    private DocumentView DocumentsView => _view switch
+    {
+        ProjectView.Notes => DocumentView.Notes,
+        ProjectView.Attachments => DocumentView.Attachments,
+        _ => DocumentView.Hidden
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _selection = null;
+        _editForm = null;
+        _view = Tab == "intalniri" ? ProjectView.Meetings : ProjectView.Tasks;
+        _taskError = null;
+        _changelog = null;
+        _loading = true;
+        await RefreshAsync();
+        _loading = false;
+    }
+
+    private async Task RefreshAsync() => _data = await Workspace.GetProjectAsync(ProjectId);
+
+    private async Task RefreshTasksAsync()
+    {
+        _taskListVersion++;
+        if (_view == ProjectView.Changelog)
+        {
+            _changelog = await Workspace.GetChangelogAsync(ProjectId);
+        }
+    }
+
+    private async Task ShowChangelogAsync()
+    {
+        _view = ProjectView.Changelog;
+        _changelog = await Workspace.GetChangelogAsync(ProjectId);
+    }
+
+    private void EditProject()
+    {
+        if (_data is null)
+        {
+            return;
+        }
+
+        var project = _data.Project;
+        _expectedModifiedAt = project.ModifiedAt;
+        _error = null;
+        _editForm = new ProjectForm
+        {
+            Name = project.Name ?? "",
+            Description = project.Description,
+            StartDate = project.StartDate,
+            EndDate = project.EndDate,
+            StatusId = project.IdZProjectStatus
+        };
+    }
+
+    private void CancelEdit() => _editForm = null;
+
+    private async Task SaveProjectAsync()
+    {
+        if (_saving || _editForm is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Workspace.UpdateProjectAsync(ProjectId, _expectedModifiedAt, _editForm);
+            _editForm = null;
+            await RefreshAsync();
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeactivateAsync()
+    {
+        if (_saving || _data is null) return;
+        var clientId = _data.Project.IdClient;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Workspace.DeactivateProjectAsync(ProjectId, _data.Project.ModifiedAt);
+            Navigation.NavigateTo($"/clienti/{clientId}");
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void StartTask() => _selection = new(null, null);
+    private void StartSubtask(int parentId) => _selection = new(null, parentId);
+    private void OpenTask(int taskId) => _selection = new(taskId, null);
+    private void ClosePanel() => _selection = null;
+
+    private async Task DeleteTaskAsync(TaskRow row)
+    {
+        if (_deletingTask) return;
+        _deletingTask = true;
+        _taskError = null;
+        try
+        {
+            await Workspace.DeleteTaskAsync(row.Id);
+            if (_selection is not null && _taskPanel?.IsAffectedByDeletion(row.Id) == true)
+            {
+                ClosePanel();
+            }
+            await RefreshTasksAsync();
+        }
+        catch (WorkspaceException exception)
+        {
+            _taskError = exception.Message;
+            _taskListVersion++;
+        }
+        catch (Npgsql.NpgsqlException exception)
+        {
+            Logger.LogError(exception, "Could not delete task {TaskId}.", row.Id);
+            _taskError = "Modificarea nu a putut fi salvată. Încearcă din nou.";
+        }
+        finally
+        {
+            _deletingTask = false;
+        }
+    }
+
+    private async Task TaskCreatedAsync(int id)
+    {
+        await RefreshTasksAsync();
+        OpenTask(id);
+    }
+
+    private sealed record PanelSelection(int? TaskId, int? ParentId);
+}

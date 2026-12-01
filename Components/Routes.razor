@@ -1,0 +1,6 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="route">
+        <AuthorizeRouteView RouteData="route" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="route" Selector="h1" />
+    </Found>
+</Router>

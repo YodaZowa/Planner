@@ -1,0 +1,41 @@
+﻿<div class="field">
+    <label for="project-name">Nume</label>
+    <InputText class="form-control" id="project-name" @bind-Value="Model.Name" maxlength="200" required />
+</div>
+<div class="field">
+    <label for="project-description">Descriere</label>
+    <InputTextArea class="form-control" id="project-description" @bind-Value="Model.Description" rows="3" />
+</div>
+<div class="field-grid">
+    <div class="field">
+        <label for="project-start">Data de început</label>
+        <InputDate class="form-control" id="project-start" @bind-Value="Model.StartDate" />
+    </div>
+    <div class="field">
+        <label for="project-end">Data de sfârșit</label>
+        <InputDate class="form-control" id="project-end" @bind-Value="Model.EndDate" />
+    </div>
+</div>
+@if (Statuses is not null)
+{
+    <div class="field">
+        <label for="project-status">Status</label>
+        <InputSelect class="form-select" id="project-status" @bind-Value="Model.StatusId">
+            <option value="">Fără status</option>
+            @if (Model.StatusId is int current && !Statuses.Any(status => status.Id == current))
+            {
+                <option value="@current">@(CurrentStatus ?? "Status indisponibil")</option>
+            }
+            @foreach (var status in Statuses)
+            {
+                <option value="@status.Id">@status.Label</option>
+            }
+        </InputSelect>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectForm Model { get; set; } = default!;
+    [Parameter] public IReadOnlyList<Choice>? Statuses { get; set; }
+    [Parameter] public string? CurrentStatus { get; set; }
+}

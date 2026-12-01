@@ -1,0 +1,279 @@
+﻿@inject WorkspaceDocuments Documents
+@inject ILogger<DocumentsPanel> Logger
+
+@if (_data is not null)
+{
+    <div class="documents-panel" hidden="@(View == DocumentView.Hidden)">
+        @if (_error is not null && (View == DocumentView.All || View == _errorView))
+        {
+            <p class="form-error" role="alert">@_error</p>
+        }
+        <section class="work-card document-section" aria-label="Notițe" hidden="@(View == DocumentView.Attachments)">
+            <div class="section-actions">
+                <h3>Notițe</h3>
+                @if (_data.CanAdd && !_addingNote)
+                {
+                    <button type="button" class="btn button button-quiet" disabled="@_saving" @onclick="() => _addingNote = true">
+                        Notiță nouă
+                    </button>
+                }
+            </div>
+            @if (_addingNote)
+            {
+                <form class="work-form document-form" @onsubmit="AddNoteAsync" @onsubmit:preventDefault>
+                    <div class="field">
+                        <label for="@($"note-{Scope}-{OwnerId}")">Textul notiței</label>
+                        <textarea class="form-control" id="@($"note-{Scope}-{OwnerId}")" @bind="_note" rows="3" required></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn button button-primary" disabled="@_saving">Salvează</button>
+                        <button type="button" class="btn button button-quiet" disabled="@_saving" @onclick="() => _addingNote = false">Anulează</button>
+                    </div>
+                </form>
+            }
+            @if (_data.Notes.Count == 0 && !_addingNote)
+            {
+                <p class="muted">Nu sunt notițe.</p>
+            }
+            @if (_data.Notes.Count > 0)
+            {
+                <ul class="document-list">
+                    @foreach (var note in _data.Notes)
+                    {
+                        <li class="removable-item" @key="note.Id">
+                            <div>
+                                <div class="note-text">@note.Description</div>
+                                @if (note.CreatedAt is DateTime createdAt)
+                                {
+                                    <small>@createdAt.ToString("dd.MM.yyyy HH:mm")</small>
+                                }
+                            </div>
+                            @if (_data.CanAdd && note.CanDelete)
+                            {
+                                <DeleteAction Label="Șterge notița" Confirmation="Scoți această notiță din listă?"
+                                              Disabled="_saving" OnDelete="() => DeleteNoteAsync(note.Id)" />
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+        <section class="work-card document-section" aria-label="Atașamente" hidden="@(View == DocumentView.Notes)">
+            <div class="section-actions">
+                <h3>Atașamente</h3>
+                @if (_data.CanAdd && !_attachmentFormOpen)
+                {
+                    <button type="button" class="btn button button-quiet" disabled="@_saving"
+                            @onclick="() => OpenAttachmentForm()">Adaugă atașament</button>
+                }
+            </div>
+            @if (_attachmentFormOpen)
+            {
+                <form class="work-form document-form" @onsubmit="SaveAttachmentAsync" @onsubmit:preventDefault>
+                    @if (_editingAttachment is null)
+                    {
+                        <div class="field">
+                            <label for="@($"upload-{Scope}-{OwnerId}")">Fișier</label>
+                            <InputFile class="form-control" id="@($"upload-{Scope}-{OwnerId}")" OnChange="SelectFile" required disabled="@_saving" />
+                        </div>
+                    }
+                    else
+                    {
+                        <strong>@_editingAttachment.FileName</strong>
+                    }
+                    <div class="field">
+                        <label for="@($"attachment-type-{Scope}-{OwnerId}")">Tip atașament</label>
+                        <select class="form-select" id="@($"attachment-type-{Scope}-{OwnerId}")" @bind="_attachmentTypeId" disabled="@_saving">
+                            <option value="">Fără tip</option>
+                            @if (_editingAttachment?.TypeId is int originalTypeId &&
+                                !_data.AttachmentTypes.Any(type => type.Id == originalTypeId))
+                            {
+                                <option value="@originalTypeId">@(_editingAttachment.TypeLabel ?? "Tip indisponibil")</option>
+                            }
+                            @foreach (var type in _data.AttachmentTypes)
+                            {
+                                <option value="@type.Id">@type.Label</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="@($"attachment-description-{Scope}-{OwnerId}")">Descriere</label>
+                        <textarea class="form-control" id="@($"attachment-description-{Scope}-{OwnerId}")" @bind="_attachmentDescription"
+                                  rows="2" disabled="@_saving"></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn button button-primary" disabled="@_saving">
+                            @(_saving ? "Se salvează…" : "Salvează atașamentul")
+                        </button>
+                        <button type="button" class="btn button button-quiet" disabled="@_saving" @onclick="CloseAttachmentForm">
+                            Anulează
+                        </button>
+                    </div>
+                </form>
+            }
+            @if (_data.Attachments.Count == 0 && !_attachmentFormOpen)
+            {
+                <p class="muted">Nu sunt atașamente.</p>
+            }
+            else
+            {
+                <ul class="document-list">
+                    @foreach (var file in _data.Attachments)
+                    {
+                        <li class="removable-item" @key="file.Id">
+                            <div>
+                                <a href="@($"/atasamente/{Scope}/{OwnerId}/{file.Id}")" data-enhance-nav="false">
+                                    @(file.FileName ?? "Atașament")
+                                </a>
+                                @if (file.TypeLabel is not null)
+                                {
+                                    <div><small>@file.TypeLabel</small></div>
+                                }
+                                @if (file.Description is not null)
+                                {
+                                    <div class="note-text">@file.Description</div>
+                                }
+                            </div>
+                            @if (_data.CanAdd && file.CanChange)
+                            {
+                                <div class="form-actions">
+                                    <EditAction Label="Editează detaliile atașamentului" Disabled="_saving"
+                                                OnEdit="() => OpenAttachmentForm(file)" />
+                                    <DeleteAction Label="Șterge atașamentul" Confirmation="Scoți acest atașament din listă?"
+                                                  Disabled="_saving" OnDelete="() => DeleteAttachmentAsync(file.Id)" />
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+}
+else if (_loading && View != DocumentView.Hidden)
+{
+    <p role="status">Se încarcă documentele…</p>
+}
+else if (View is DocumentView.Notes or DocumentView.Attachments)
+{
+    <p class="work-card empty-state">Documentele nu sunt disponibile.</p>
+}
+
+@code {
+    [Parameter] public DocumentScope Scope { get; set; }
+    [Parameter] public int OwnerId { get; set; }
+    [Parameter] public DocumentView View { get; set; } = DocumentView.All;
+
+    private DocumentList? _data;
+    private (DocumentScope Scope, int OwnerId)? _loadedOwner;
+    private bool _loading;
+    private string? _note;
+    private string? _error;
+    private DocumentView _errorView;
+    private bool _addingNote;
+    private bool _saving;
+    private bool _attachmentFormOpen;
+    private DocumentAttachment? _editingAttachment;
+    private IBrowserFile? _file;
+    private int? _attachmentTypeId;
+    private string? _attachmentDescription;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var owner = (Scope, OwnerId);
+        if (View == DocumentView.Hidden || (View != DocumentView.All && _loadedOwner == owner))
+        {
+            return;
+        }
+
+        _loadedOwner = owner;
+        _loading = true;
+        try
+        {
+            _data = await Documents.GetAsync(Scope, OwnerId);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task AddNoteAsync() => SaveAsync(DocumentView.Notes, async () =>
+    {
+        await Documents.AddNoteAsync(Scope, OwnerId, _note);
+        _note = null;
+        _addingNote = false;
+    });
+
+    private void OpenAttachmentForm(DocumentAttachment? attachment = null)
+    {
+        _editingAttachment = attachment;
+        _attachmentTypeId = attachment?.TypeId;
+        _attachmentDescription = attachment?.Description;
+        _file = null;
+        _error = null;
+        _attachmentFormOpen = true;
+    }
+
+    private void CloseAttachmentForm()
+    {
+        _attachmentFormOpen = false;
+        _editingAttachment = null;
+        _file = null;
+    }
+
+    private void SelectFile(InputFileChangeEventArgs args) => _file = args.File;
+
+    private Task SaveAttachmentAsync() => SaveAsync(DocumentView.Attachments, async () =>
+    {
+        if (_editingAttachment is not null)
+        {
+            await Documents.UpdateAttachmentAsync(Scope, OwnerId, _editingAttachment.Id,
+                _attachmentTypeId, _attachmentDescription);
+        }
+        else
+        {
+            var file = _file ?? throw new WorkspaceException("Alege un fișier.");
+            await using var stream = file.OpenReadStream(maxAllowedSize: file.Size);
+            await Documents.AddAttachmentAsync(Scope, OwnerId, stream, file.Name, file.ContentType,
+                _attachmentTypeId, _attachmentDescription);
+        }
+
+        CloseAttachmentForm();
+    });
+
+    private Task DeleteNoteAsync(int id) => SaveAsync(DocumentView.Notes, () => Documents.DeleteNoteAsync(Scope, OwnerId, id));
+
+    private Task DeleteAttachmentAsync(int id) => SaveAsync(DocumentView.Attachments, async () =>
+    {
+        await Documents.DeleteAttachmentAsync(Scope, OwnerId, id);
+        if (_editingAttachment?.Id == id) CloseAttachmentForm();
+    });
+
+    private async Task SaveAsync(DocumentView view, Func<Task> action)
+    {
+        if (_saving) return;
+        _saving = true;
+        _error = null;
+        _errorView = view;
+        try
+        {
+            await action();
+            _data = await Documents.GetAsync(Scope, OwnerId);
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+            Microsoft.EntityFrameworkCore.DbUpdateException or Npgsql.NpgsqlException or Microsoft.JSInterop.JSException)
+        {
+            Logger.LogError(exception, "Could not save the document.");
+            _error = "Salvarea a eșuat. Încearcă din nou.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

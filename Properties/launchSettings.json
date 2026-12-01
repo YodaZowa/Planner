@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "Planner": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:5185",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

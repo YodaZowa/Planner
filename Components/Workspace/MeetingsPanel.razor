@@ -1,0 +1,301 @@
+@inject WorkspaceMeetings MeetingsService
+@inject ILogger<MeetingsPanel> Logger
+
+<div class="section-heading section-actions">
+    <h2 id="meetings-heading">Întâlniri</h2>
+    @if (CanStartNew && _form is null)
+    {
+        <button type="button" class="btn button button-primary" disabled="@_loading" @onclick="StartNew">Întâlnire nouă</button>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <p class="form-error" role="alert">@_error</p>
+}
+
+@if (ProjectId is null && _projects.Count > 0)
+{
+    <div class="work-card meeting-filters" aria-label="Filtre întâlniri">
+        <div class="field">
+            <label for="meeting-project-filter">Proiect</label>
+            <select class="form-select" id="meeting-project-filter" @bind="_projectFilter" @bind:after="RefreshAsync"
+                    disabled="@(_loading || _saving)">
+                <option value="">Toate întâlnirile clientului</option>
+                @foreach (var project in _projects)
+                {
+                    <option value="@project.Id">@project.Label</option>
+                }
+            </select>
+        </div>
+    </div>
+}
+
+@if (_form is not null && _choices is not null)
+{
+    <section class="work-card form-card" aria-labelledby="meeting-form-heading">
+        <h2 id="meeting-form-heading">@(_editing is null ? "Întâlnire nouă" : "Editează întâlnirea")</h2>
+        <EditForm Model="_form" class="work-form" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+            <div class="field">
+                <label for="meeting-title">Titlu</label>
+                <InputText class="form-control" id="meeting-title" @bind-Value="_form.Title" maxlength="200" required />
+            </div>
+            <div class="field-grid">
+                <div class="field">
+                    <label for="meeting-client">Client</label>
+                    <InputSelect class="form-select" id="meeting-client" @bind-Value="_form.ClientId" @bind-Value:after="FormClientChanged" required>
+                        <option value="">Alege clientul</option>
+                        @foreach (var client in _choices.Clients)
+                        {
+                            <option value="@client.Id">@client.Label</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="field">
+                    <label for="meeting-project">Proiect</label>
+                    <InputSelect class="form-select" id="meeting-project" @bind-Value="_form.ProjectId" disabled="@(_form.ClientId is null)">
+                        <option value="" disabled="@(!CanCreateGeneral)">@(CanCreateGeneral ? "Fără proiect" : "Alege proiectul")</option>
+                        @foreach (var project in _choices.Projects.Where(project => project.ClientId == _form.ClientId))
+                        {
+                            <option value="@project.Id">@project.Label</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="field">
+                    <label for="meeting-start">Data de început</label>
+                    <InputDate class="form-control" id="meeting-start" @bind-Value="_form.StartDate" />
+                </div>
+                <div class="field">
+                    <label for="meeting-end">Data de sfârșit</label>
+                    <InputDate class="form-control" id="meeting-end" @bind-Value="_form.EndDate" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="meeting-type">Tip întâlnire</label>
+                <InputSelect class="form-select" id="meeting-type" @bind-Value="_form.TypeId">
+                    <option value="">Fără tip</option>
+                    @if (_editing?.TypeId is int oldType && !_choices.Types.Any(type => type.Id == oldType))
+                    {
+                        <option value="@oldType">@(_editing.TypeLabel ?? "Tip indisponibil")</option>
+                    }
+                    @foreach (var type in _choices.Types)
+                    {
+                        <option value="@type.Id">@type.Label</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="field">
+                <label for="meeting-purpose">Scop</label>
+                <InputTextArea class="form-control" id="meeting-purpose" @bind-Value="_form.Purpose" rows="2" />
+            </div>
+            <div class="field">
+                <label for="meeting-participants">Participanți</label>
+                <InputTextArea class="form-control" id="meeting-participants" @bind-Value="_form.Participants" rows="2" />
+            </div>
+            <div class="field">
+                <label for="meeting-conclusions">Concluzii</label>
+                <InputTextArea class="form-control" id="meeting-conclusions" @bind-Value="_form.Conclusions" rows="3" />
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn button button-primary" disabled="@_saving">Salvează întâlnirea</button>
+                <button type="button" class="btn button button-quiet" disabled="@_saving" @onclick="CloseForm">Anulează</button>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@if (_loading)
+{
+    <p role="status">Se încarcă întâlnirile…</p>
+}
+else if (_rows.Count == 0)
+{
+    <p class="work-card empty-state">Nu sunt întâlniri pentru selecția curentă.</p>
+}
+else
+{
+    <ul class="record-list">
+        @foreach (var meeting in _rows)
+        {
+            <li class="work-card record-card" @key="meeting.Id">
+                <div class="section-actions">
+                    <div class="record-title">
+                        <span class="record-mark" aria-hidden="true"><i class="bi bi-calendar3"></i></span>
+                        <strong>@(meeting.Title ?? "Întâlnire fără titlu")</strong>
+                        @if (meeting.TypeLabel is not null)
+                        {
+                            <span class="status-label">@meeting.TypeLabel</span>
+                        }
+                    </div>
+                    @if (meeting.CanEdit)
+                    {
+                        <div class="form-actions">
+                            <EditAction Label="Editează întâlnirea" Disabled="_saving" OnEdit="() => Edit(meeting)" />
+                            <DeleteAction Label="Șterge întâlnirea" Confirmation="Scoți întâlnirea din listă?"
+                                          Disabled="_saving" OnDelete="() => DeleteAsync(meeting)" />
+                        </div>
+                    }
+                </div>
+                @if (ProjectId is null)
+                {
+                    <p>@(meeting.ProjectName ?? "Întâlnire generală")</p>
+                }
+                <p>@DateLabel(meeting.StartDate, meeting.EndDate)</p>
+                @if (meeting.Purpose is not null || meeting.Participants is not null || meeting.Conclusions is not null)
+                {
+                    <details class="meeting-details">
+                        <summary>Detalii</summary>
+                        <dl class="project-meta">
+                            @if (meeting.Purpose is not null)
+                            {
+                                <div><dt>Scop</dt><dd>@meeting.Purpose</dd></div>
+                            }
+                            @if (meeting.Participants is not null)
+                            {
+                                <div><dt>Participanți</dt><dd>@meeting.Participants</dd></div>
+                            }
+                            @if (meeting.Conclusions is not null)
+                            {
+                                <div><dt>Concluzii</dt><dd>@meeting.Conclusions</dd></div>
+                            }
+                        </dl>
+                    </details>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public int ClientId { get; set; }
+    [Parameter] public int? ProjectId { get; set; }
+    [Parameter] public bool IsActive { get; set; }
+
+    private MeetingChoices? _choices;
+    private List<MeetingProjectChoice> _projects = [];
+    private List<MeetingRow> _rows = [];
+    private MeetingForm? _form;
+    private MeetingRow? _editing;
+    private int? _projectFilter;
+    private bool _initialized;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private bool CanCreateGeneral => _choices?.Clients.Any(client =>
+        client.Id == _form?.ClientId && client.CanCreateGeneral) == true;
+
+    private bool CanStartNew => ProjectId is int projectId
+        ? _projects.Any(project => project.Id == projectId)
+        : _projects.Count > 0 || _choices?.Clients.Any(client => client.Id == ClientId && client.CanCreateGeneral) == true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsActive || _initialized) return;
+        _initialized = true;
+        _choices = await MeetingsService.GetChoicesAsync();
+        _projects = _choices.Projects.Where(project => project.ClientId == ClientId).ToList();
+        _projectFilter = ProjectId;
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _loading = true;
+        try
+        {
+            _rows = await MeetingsService.GetAsync(ClientId, _projectFilter);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void StartNew()
+    {
+        _editing = null;
+        _error = null;
+        _form = new MeetingForm { ClientId = ClientId, ProjectId = _projectFilter };
+    }
+
+    private void Edit(MeetingRow row)
+    {
+        _editing = row;
+        _error = null;
+        _form = new MeetingForm
+        {
+            Title = row.Title ?? "",
+            ClientId = row.ClientId,
+            ProjectId = row.ProjectId,
+            TypeId = row.TypeId,
+            StartDate = row.StartDate,
+            EndDate = row.EndDate,
+            Participants = row.Participants,
+            Purpose = row.Purpose,
+            Conclusions = row.Conclusions
+        };
+    }
+
+    private void FormClientChanged()
+    {
+        if (_form is not null)
+            _form.ProjectId = null;
+    }
+
+    private void CloseForm()
+    {
+        _form = null;
+        _editing = null;
+        _error = null;
+    }
+
+    private Task SaveAsync() => RunChangeAsync(async () =>
+    {
+        if (_form is null) return;
+        await MeetingsService.SaveAsync(_form, _editing?.Id, _editing?.Version);
+        CloseForm();
+    });
+
+    private Task DeleteAsync(MeetingRow row) => RunChangeAsync(async () =>
+    {
+        await MeetingsService.DeleteAsync(row.Id, row.Version);
+        if (_editing?.Id == row.Id) CloseForm();
+    });
+
+    private async Task RunChangeAsync(Func<Task> action)
+    {
+        if (_saving) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await action();
+            await RefreshAsync();
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception exception) when (exception is Microsoft.EntityFrameworkCore.DbUpdateException or Npgsql.NpgsqlException)
+        {
+            Logger.LogError(exception, "Could not save the meeting.");
+            _error = "Modificarea întâlnirii a eșuat. Încearcă din nou.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string DateLabel(DateOnly? start, DateOnly? end) => (start, end) switch
+    {
+        (DateOnly date, null) => date.ToString("dd.MM.yyyy"),
+        (DateOnly date, DateOnly last) when date == last => date.ToString("dd.MM.yyyy"),
+        (DateOnly date, DateOnly last) => $"{date:dd.MM.yyyy} – {last:dd.MM.yyyy}",
+        (null, DateOnly last) => $"Până la {last:dd.MM.yyyy}",
+        _ => "Fără dată"
+    };
+}

@@ -1,0 +1,416 @@
+﻿@inject PlannerWorkspace Workspace
+@inject ILogger<TaskPanel> Logger
+
+<aside class="task-panel" role="dialog" aria-labelledby="task-panel-title" @onkeydown="HandleKey">
+    <header class="panel-header">
+        <div>
+            @if (_data is not null)
+            {
+                <a class="back-link" href="@($"/proiecte/{_data.Row.ProjectId}")">
+                    @(_data.Row.ProjectName ?? "Proiect")
+                </a>
+            }
+            <h2 id="task-panel-title">@PanelTitle</h2>
+        </div>
+        <button class="action-icon-button" type="button" @onclick="OnClose" disabled="@_busy"
+                aria-label="Închide panoul" title="Închide panoul" @ref="_closeButton">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+    </header>
+
+    @if (_data is not null)
+    {
+        <div class="panel-tabs" role="group" aria-label="Secțiuni task">
+            <button type="button" aria-pressed="@IsCurrent(PanelView.Details)" disabled="@_busy"
+                    @onclick="() => _view = PanelView.Details">Detalii</button>
+            <button type="button" aria-pressed="@IsCurrent(PanelView.Checklist)" disabled="@_busy"
+                    @onclick="() => _view = PanelView.Checklist">Checklist</button>
+            @if (ShowSubtasks)
+            {
+                <button type="button" aria-pressed="@IsCurrent(PanelView.Subtasks)" disabled="@_busy"
+                        @onclick="() => _view = PanelView.Subtasks">Subtaskuri</button>
+            }
+            <button type="button" aria-pressed="@IsCurrent(PanelView.Documents)" disabled="@_busy"
+                    @onclick="() => _view = PanelView.Documents">Documente</button>
+        </div>
+    }
+
+    <div class="panel-body">
+        @if (_error is not null)
+        {
+            <p class="form-error" role="alert">@_error</p>
+        }
+        @if (_saved)
+        {
+            <p class="save-status" role="status">Modificări salvate.</p>
+        }
+        @if (_loading)
+        {
+            <p role="status">Se încarcă taskul…</p>
+        }
+        else if (_choices is not null && (TaskId is null || _data?.CanEdit == true))
+        {
+            <section class="panel-section" aria-labelledby="task-details-heading" hidden="@(_view != PanelView.Details)">
+                <div class="section-actions">
+                    <h3 id="task-details-heading" class="task-detail-heading">Detalii</h3>
+                    @if (_data is not null)
+                    {
+                        <DeleteAction Label="@(_data.Row.ParentId is null ? "Șterge taskul" : "Șterge subtaskul")"
+                                      Confirmation="@(_data.Row.ParentId is null
+                                          ? "Taskul și subtaskurile sale vor fi ascunse."
+                                          : "Subtaskul va fi ascuns.")"
+                                      Disabled="_busy" OnDelete="DeleteTaskAsync" />
+                    }
+                </div>
+                <EditForm Model="_form" OnValidSubmit="SaveAsync" class="work-form">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+                    <TaskFields Model="_form" Choices="_choices" Current="_data?.Row" />
+                    <div class="form-actions">
+                        <button class="btn button button-primary" type="submit" disabled="@_busy">
+                            @(TaskId is null ? "Creează" : "Salvează taskul")
+                        </button>
+                    </div>
+                </EditForm>
+            </section>
+        }
+        else if (_data is not null)
+        {
+            <section class="panel-section" aria-labelledby="task-details-heading" hidden="@(_view != PanelView.Details)">
+                <h3 id="task-details-heading" class="task-detail-heading">Detalii</h3>
+                <dl class="task-readout">
+                    <div><dt>Categorie</dt><dd>@(_data.Row.Category ?? "—")</dd></div>
+                    <div><dt>Status</dt><dd>@(_data.Row.Status ?? "—")</dd></div>
+                    <div><dt>Prioritate</dt><dd>@(_data.Row.Priority ?? "—")</dd></div>
+                    <div><dt>Termen</dt><dd>@(_data.Row.DueDate?.ToString("dd.MM.yyyy") ?? "—")</dd></div>
+                    @if (!string.IsNullOrWhiteSpace(_data.Task.Description))
+                    {
+                        <div><dt>Descriere</dt><dd>@_data.Task.Description</dd></div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_data.Task.RequestedBy))
+                    {
+                        <div><dt>Solicitat de</dt><dd>@_data.Task.RequestedBy</dd></div>
+                    }
+                    @if (_data.Task.RequestedOn is DateOnly requestedOn)
+                    {
+                        <div><dt>Data solicitării</dt><dd>@requestedOn.ToString("dd.MM.yyyy")</dd></div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_data.Task.RequestReason))
+                    {
+                        <div><dt>Motiv</dt><dd>@_data.Task.RequestReason</dd></div>
+                    }
+                </dl>
+            </section>
+        }
+
+        @if (_data is not null)
+        {
+            @if (_data.Row.ParentTitle is not null && _data.Row.ParentId is int parentId)
+            {
+                <p class="parent-task" hidden="@(_view != PanelView.Details)">
+                    Task părinte
+                    <button type="button" class="text-button" disabled="@_busy"
+                            @onclick="() => OnOpen.InvokeAsync(parentId)">@_data.Row.ParentTitle</button>
+                </p>
+            }
+            <section class="panel-section" aria-labelledby="checklist-title" hidden="@(_view != PanelView.Checklist)">
+                <div class="section-actions">
+                    <h3 id="checklist-title">Checklist</h3>
+                    @if (_data.CanEdit && !_addingItem)
+                    {
+                        <button type="button" class="btn button button-quiet" disabled="@_busy"
+                                @onclick="StartItem">Bifă nouă</button>
+                    }
+                </div>
+                @if (_data.Checklist.Count == 0 && !_addingItem)
+                {
+                    <p class="muted">Checklistul este gol.</p>
+                }
+                @if (_data.Checklist.Count > 0)
+                {
+                    <ul class="checklist">
+                        @foreach (var item in _data.Checklist)
+                        {
+                            <li class="removable-item" @key="item.Id">
+                                <label class="checklist-item">
+                                    <input class="form-check-input" type="checkbox" checked="@(item.IsCompleted == 1)"
+                                           disabled="@(!_data.CanEdit || _busy || (item.IsClientDeploy &&
+                                               item.IsCompleted != 1 && !PlannerWorkspace.CanRecordDeployment(_data.Row.Category)))"
+                                           @onchange="args => SetItemAsync(item.Id, args.Value is true)" />
+                                    <span>
+                                        @(item.Title ?? "Bifă fără titlu")
+                                        @if (item.IsClientDeploy && item.Title != PlannerWorkspace.ClientDeployTitle)
+                                        {
+                                            <small class="deploy-label">Deploy în mediul client</small>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.Description))
+                                        {
+                                            <small>@item.Description</small>
+                                        }
+                                    </span>
+                                </label>
+                                @if (_data.CanEdit)
+                                {
+                                    <DeleteAction Label="Șterge bifa" Confirmation="Scoți această bifă din checklist?"
+                                                  Disabled="_busy" OnDelete="() => DeleteItemAsync(item.Id)" />
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (_addingItem)
+                {
+                    <EditForm Model="_item" OnValidSubmit="AddItemAsync" class="work-form">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+                        <div class="field">
+                            <label for="item-title">Titlul bifei</label>
+                            <InputText class="form-control" id="item-title" @bind-Value="_item.Title" maxlength="200" required />
+                        </div>
+                        <div class="field">
+                            <label for="item-description">Descrierea bifei</label>
+                            <InputTextArea class="form-control" id="item-description" @bind-Value="_item.Description" rows="2" />
+                        </div>
+                        @if (PlannerWorkspace.CanRecordDeployment(_data.Row.Category) &&
+                            !_data.Checklist.Any(item => item.IsClientDeploy))
+                        {
+                            <label class="checklist-item">
+                                <InputCheckbox class="form-check-input" @bind-Value="_item.IsClientDeploy" />
+                                Marchează ca deploy în mediul client
+                            </label>
+                        }
+                        <div class="form-actions">
+                            <button type="submit" class="btn button button-primary" disabled="@_busy">Adaugă</button>
+                            <button type="button" class="btn button button-quiet" disabled="@_busy"
+                                    @onclick="CancelItem">Anulează</button>
+                        </div>
+                    </EditForm>
+                }
+            </section>
+            @if (ShowSubtasks)
+            {
+                <section class="panel-section" aria-labelledby="subtasks-title" hidden="@(_view != PanelView.Subtasks)">
+                    <div class="section-actions">
+                        <h3 id="subtasks-title">Subtaskuri</h3>
+                        @if (AllowSubtasks && _data.CanEdit && _data.Row.ParentId is null)
+                        {
+                            <button type="button" class="btn button button-quiet" disabled="@_busy"
+                                    @onclick="() => OnCreateSubtask.InvokeAsync(_data.Row.Id)">Subtask nou</button>
+                        }
+                    </div>
+                    @if (_data.Subtasks.Count > 0)
+                    {
+                        <ul class="subtask-list">
+                            @foreach (var subtask in _data.Subtasks)
+                            {
+                                <li @key="subtask.Id">
+                                    <button type="button" class="text-button" disabled="@_busy"
+                                            @onclick="() => OnOpen.InvokeAsync(subtask.Id)">
+                                        @(subtask.Title ?? "Subtask fără titlu")
+                                    </button>
+                                    <small>@subtask.Status</small>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="muted">Nu sunt subtaskuri.</p>
+                    }
+                </section>
+            }
+            <section class="panel-section" aria-label="Documente" hidden="@(_view != PanelView.Documents)">
+                <DocumentsPanel @key="_data.Task.Id" Scope="DocumentScope.Task" OwnerId="_data.Task.Id" />
+            </section>
+        }
+    </div>
+</aside>
+
+@code {
+    [Parameter] public int? TaskId { get; set; }
+    [Parameter] public int? ProjectId { get; set; }
+    [Parameter] public int? ParentId { get; set; }
+    [Parameter] public bool AllowSubtasks { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback<int> OnOpen { get; set; }
+    [Parameter] public EventCallback<int> OnCreated { get; set; }
+    [Parameter] public EventCallback<int> OnCreateSubtask { get; set; }
+
+    private ElementReference _closeButton;
+    private TaskPageData? _data;
+    private TaskChoices? _choices;
+    private TaskForm _form = new();
+    private ChecklistForm _item = new();
+    private DateTime? _expectedModifiedAt;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _busy => _loading || _saving;
+    private bool _saved;
+    private bool _addingItem;
+    private string? _error;
+    private PanelView _view;
+
+    private enum PanelView { Details, Checklist, Subtasks, Documents }
+
+    private bool ShowSubtasks => _data is not null && (_data.Row.ParentId is null || _data.Subtasks.Count > 0);
+
+    private string IsCurrent(PanelView view) => _view == view ? "true" : "false";
+
+    public bool IsAffectedByDeletion(int taskId) => TaskId == taskId || ParentId == taskId || _data?.Row.ParentId == taskId;
+
+    private string PanelTitle => _data?.Row.Title ??
+        (TaskId.HasValue ? "Detalii task" : ParentId.HasValue ? "Subtask nou" : "Task nou");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (TaskId is int taskId)
+        {
+            await RefreshTaskAsync(taskId);
+        }
+
+        if (TaskId is null || _data?.CanEdit == true)
+        {
+            _choices = await Workspace.GetTaskChoicesAsync();
+        }
+
+        _loading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_loading && !_focused)
+        {
+            _focused = true;
+            await _closeButton.FocusAsync(preventScroll: true);
+        }
+    }
+
+    private bool _focused;
+
+    private Task HandleKey(KeyboardEventArgs args) =>
+        args.Key == "Escape" && !_busy ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task SaveAsync() => RunEditAsync(async () =>
+    {
+        if (TaskId is int taskId)
+        {
+            await Workspace.UpdateTaskAsync(taskId, _expectedModifiedAt, _form);
+            await RefreshTaskAsync(taskId);
+            _saved = true;
+            await OnSaved.InvokeAsync();
+        }
+        else if (ProjectId is int projectId)
+        {
+            var created = await Workspace.CreateTaskAsync(projectId, ParentId, _form);
+            await OnCreated.InvokeAsync(created);
+        }
+    });
+
+    private void StartItem()
+    {
+        _item = new();
+        _addingItem = true;
+    }
+
+    private void CancelItem() => _addingItem = false;
+
+    private Task AddItemAsync() => RunEditAsync(async () =>
+    {
+        if (TaskId is int taskId)
+        {
+            await Workspace.AddChecklistItemAsync(taskId, _item);
+            _addingItem = false;
+            _data = await Workspace.GetTaskAsync(taskId);
+        }
+    });
+
+    private Task SetItemAsync(int itemId, bool completed) => RunEditAsync(async () =>
+    {
+        if (TaskId is int taskId)
+        {
+            var isDeploy = _data?.Checklist.Any(item => item.Id == itemId && item.IsClientDeploy) == true;
+            await Workspace.SetChecklistItemAsync(taskId, itemId, completed);
+            _data = await Workspace.GetTaskAsync(taskId);
+            if (isDeploy)
+            {
+                await OnSaved.InvokeAsync();
+            }
+        }
+    });
+
+    private Task DeleteTaskAsync() => RunEditAsync(async () =>
+    {
+        if (TaskId is int taskId)
+        {
+            await Workspace.DeleteTaskAsync(taskId);
+            await OnSaved.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+    });
+
+    private Task DeleteItemAsync(int itemId) => RunEditAsync(async () =>
+    {
+        if (TaskId is int taskId)
+        {
+            var isDeploy = _data?.Checklist.Any(item => item.Id == itemId && item.IsClientDeploy) == true;
+            await Workspace.DeleteChecklistItemAsync(taskId, itemId);
+            _data = await Workspace.GetTaskAsync(taskId);
+            if (isDeploy) await OnSaved.InvokeAsync();
+        }
+    });
+
+    private async Task RefreshTaskAsync(int taskId)
+    {
+        _data = await Workspace.GetTaskAsync(taskId);
+        if (_data is null)
+        {
+            _error = "Taskul nu este disponibil.";
+            return;
+        }
+
+        var task = _data.Task;
+        _expectedModifiedAt = task.ModifiedAt;
+        _form = new()
+        {
+            Title = task.Title ?? "",
+            BucketId = task.IdZBucket,
+            Description = task.Description,
+            StatusId = task.IdZTaskStatus,
+            PriorityId = task.IdZPriority,
+            DueDate = task.DueDate,
+            RequestedBy = task.RequestedBy,
+            RequestedOn = task.RequestedOn,
+            RequestReason = task.RequestReason
+        };
+    }
+
+    private async Task RunEditAsync(Func<Task> operation)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        _saved = false;
+        try
+        {
+            await operation();
+        }
+        catch (WorkspaceException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception exception) when (exception is Microsoft.EntityFrameworkCore.DbUpdateException or Npgsql.NpgsqlException)
+        {
+            Logger.LogError(exception, "Could not save the task change.");
+            _error = "Modificarea nu a putut fi salvată. Încearcă din nou.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

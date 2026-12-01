@@ -1,0 +1,402 @@
+@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@inject PlannerWorkspace Workspace
+@inject WorkspaceMeetings MeetingsService
+@inject TimeProvider Clock
+
+<PageTitle>Dashboard · Planner</PageTitle>
+
+<div class="dashboard">
+    <header class="dashboard-heading">
+        <div>
+            <h1>Dashboard</h1>
+            <p class="page-description">Taskuri și întâlniri</p>
+        </div>
+        <form class="dashboard-period" method="get" action="/" aria-label="Perioada dashboardului">
+            <div class="field">
+                <label for="dashboard-period-start">De la</label>
+                <input class="form-control" id="dashboard-period-start" name="de-la" type="date" required
+                       value="@(_period?.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? From)" />
+            </div>
+            <div class="field">
+                <label for="dashboard-period-end">Până la</label>
+                <input class="form-control" id="dashboard-period-end" name="pana-la" type="date" required
+                       value="@(_period?.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? To)" />
+            </div>
+            <div class="dashboard-period-actions">
+                <button type="submit" class="btn button button-primary">Aplică perioada</button>
+                @if (!_showCurrentOverview)
+                {
+                    <a class="btn button button-quiet" href="/">Săptămâna curentă</a>
+                }
+            </div>
+        </form>
+    </header>
+
+    @if (_period is not { } period)
+    {
+        <p class="form-error" role="alert">Alege două date valide. Data de sfârșit trebuie să fie egală cu sau ulterioară datei de început.</p>
+    }
+    else if (_deadlines is not { } deadlines || _meetings is not { } meetings)
+    {
+        <p role="status">Se încarcă dashboardul…</p>
+    }
+    else
+    {
+        var overview = _overview;
+        @if (overview is not null)
+        {
+            <section class="dashboard-metrics" aria-label="Indicatori taskuri">
+                @foreach (var metric in Metrics)
+                {
+                    var count = metric.View switch
+                    {
+                        DashboardView.All => overview.Total,
+                        DashboardView.InProgress => overview.InProgress,
+                        DashboardView.Urgent => overview.Urgent,
+                        DashboardView.Overdue => overview.Overdue,
+                        _ => overview.Upcoming
+                    };
+                    <button type="button" class="dashboard-tile dashboard-metric @(count > 0 ? metric.Tone : null)"
+                            aria-controls="dashboard-tasks" @onclick="() => SelectView(metric.View, jump: true)">
+                        <span class="dashboard-metric-label">
+                            <i class="bi @metric.Icon" aria-hidden="true"></i>
+                            <span>
+                                @metric.Label
+                                @if (metric.View == DashboardView.Upcoming)
+                                {
+                                    <small class="dashboard-metric-period">Azi – @overview.Deadlines[^1].Date.ToString("dd.MM")</small>
+                                }
+                            </span>
+                        </span>
+                        <span class="dashboard-metric-value">
+                            <strong>@count</strong>
+                            <i class="bi bi-arrow-down-right" aria-hidden="true"></i>
+                        </span>
+                    </button>
+                }
+            </section>
+        }
+
+        <div class="dashboard-panels">
+            @if (overview is not null)
+            {
+                <DashboardRanking Projects="overview.TopTotal" />
+                <DashboardRanking Projects="overview.TopInProgress" ShowInProgress="true" />
+            }
+
+            <section class="dashboard-tile dashboard-panel" aria-labelledby="dashboard-deadlines-title">
+                <div class="dashboard-panel-heading">
+                    <div>
+                        <h2 id="dashboard-deadlines-title">@(_showCurrentOverview ? "Termene apropiate" : "Termene în perioada selectată")</h2>
+                        @if (_showCurrentOverview)
+                        {
+                            <p>Următoarele 7 zile, inclusiv azi</p>
+                        }
+                    </div>
+                    <i class="bi bi-calendar3 dashboard-panel-icon" aria-hidden="true"></i>
+                </div>
+                @if (_showCurrentOverview || period.End.DayNumber - period.Start.DayNumber < 7)
+                {
+                    var days = _showCurrentOverview ? deadlines : DashboardDeadline.IncludeEmptyDays(deadlines, period.Start, period.End);
+                    var peak = Math.Max(1, days.Max(day => day.Count));
+                    <div class="dashboard-deadlines" style="@($"--day-columns: {days.Count}")">
+                        @foreach (var day in days)
+                        {
+                            var isToday = day.Date == overview?.Today;
+                            var label = isToday ? "Azi" : day.Date.ToString("ddd", Romanian);
+                            <button type="button" class="dashboard-day @(isToday ? "dashboard-day-today" : null)"
+                                    aria-label="@($"{day.Date:dd.MM.yyyy}, {day.Count} taskuri cu termen")"
+                                    aria-controls="dashboard-tasks"
+                                    @onclick="() => SelectView(DashboardView.Upcoming, day.Date, jump: true)">
+                                <span class="dashboard-day-column">
+                                    <span class="dashboard-day-bar" style="@($"--fill: {day.Count * 100L / peak}%")"></span>
+                                </span>
+                                <strong>@day.Count</strong>
+                                <span class="dashboard-day-label">@label</span>
+                                <time datetime="@day.Date.ToString("yyyy-MM-dd")">@day.Date.ToString("dd.MM")</time>
+                            </button>
+                        }
+                    </div>
+                }
+                else if (deadlines.Count == 0)
+                {
+                    <p class="dashboard-empty">Nu sunt taskuri cu termen în această perioadă.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-period-deadlines">
+                        @foreach (var day in deadlines)
+                        {
+                            <li @key="day.Date">
+                                <button type="button" class="dashboard-task-button" aria-controls="dashboard-tasks"
+                                        @onclick="() => SelectView(DashboardView.Upcoming, day.Date, jump: true)">
+                                    <time datetime="@day.Date.ToString("yyyy-MM-dd")">@day.Date.ToString("dd.MM.yyyy")</time>
+                                    <span>@day.Count @(day.Count == 1 ? "task" : "taskuri")</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            @if (overview is not null)
+            {
+                <section class="dashboard-tile dashboard-panel" aria-labelledby="dashboard-urgent-title">
+                    <div class="dashboard-panel-heading">
+                        <div>
+                            <h2 id="dashboard-urgent-title">Urgențe deschise</h2>
+                            <p>Ordonate după termen</p>
+                        </div>
+                        <i class="bi bi-lightning-charge dashboard-panel-icon dashboard-icon-urgent" aria-hidden="true"></i>
+                    </div>
+                    @if (overview.UrgentPreview.Count == 0)
+                    {
+                        <p class="dashboard-empty">Nu sunt taskuri urgente deschise.</p>
+                    }
+                    else
+                    {
+                        <ul class="dashboard-urgent">
+                            @foreach (var task in overview.UrgentPreview)
+                            {
+                                <li @key="task.Id">
+                                    <button type="button" class="dashboard-task-button" aria-haspopup="dialog"
+                                            aria-expanded="@(task.Id == _taskId ? "true" : "false")"
+                                            @onclick="() => OpenTask(task.Id)">
+                                        <span class="dashboard-urgent-name">
+                                            <strong>@(task.Title ?? "Task fără titlu")</strong>
+                                            <span>@(task.ClientName ?? "Client") / @(task.ProjectName ?? "Proiect")</span>
+                                        </span>
+                                        @if (task.DueDate is DateOnly dueDate)
+                                        {
+                                            <time class="@(dueDate < overview.Today ? "dashboard-date-overdue" : null)"
+                                                  datetime="@dueDate.ToString("yyyy-MM-dd")">@dueDate.ToString("dd.MM.yyyy")</time>
+                                        }
+                                        else
+                                        {
+                                            <span>Fără termen</span>
+                                        }
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                        @if (overview.Urgent > overview.UrgentPreview.Count)
+                        {
+                            <button type="button" class="text-button dashboard-more"
+                                    @onclick="() => SelectView(DashboardView.Urgent, jump: true)">
+                                Toate urgențele <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                            </button>
+                        }
+                    }
+                </section>
+            }
+
+            <section class="dashboard-tile dashboard-panel @(_showCurrentOverview ? "dashboard-meetings-wide" : null)"
+                     aria-labelledby="dashboard-meetings-title">
+                <div class="dashboard-panel-heading">
+                    <h2 id="dashboard-meetings-title">Întâlniri în perioada selectată</h2>
+                    <i class="bi bi-people dashboard-panel-icon" aria-hidden="true"></i>
+                </div>
+                @if (meetings.Count == 0)
+                {
+                    <p class="dashboard-empty">Nu sunt întâlniri în această perioadă.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-meetings">
+                        @foreach (var meeting in meetings)
+                        {
+                            var title = meeting.Title ?? "Întâlnire fără titlu";
+                            var href = meeting.ProjectId is int projectId ? $"/proiecte/{projectId}?tab=intalniri"
+                                : meeting.ClientId is int clientId ? $"/clienti/{clientId}?tab=intalniri" : null;
+                            <li @key="meeting.Id">
+                                <div class="dashboard-meeting-title">
+                                    @if (href is not null)
+                                    {
+                                        <a href="@href">@title</a>
+                                        <small>@(meeting.ClientName ?? "Client")@(meeting.ProjectId.HasValue ? $" / {meeting.ProjectName ?? "Proiect"}" : null)</small>
+                                    }
+                                    else
+                                    {
+                                        <strong>@title</strong>
+                                    }
+                                </div>
+                                <span class="dashboard-meeting-date">
+                                    <time datetime="@meeting.FirstDay.ToString("yyyy-MM-dd")">@meeting.FirstDay.ToString("dd.MM.yyyy")</time>
+                                    @if (meeting.FirstDay != meeting.LastDay)
+                                    {
+                                        <text> – </text><time datetime="@meeting.LastDay.ToString("yyyy-MM-dd")">@meeting.LastDay.ToString("dd.MM.yyyy")</time>
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+
+        <section id="dashboard-tasks" aria-labelledby="dashboard-task-title" class="dashboard-task-list">
+            <div class="dashboard-panel-heading">
+                <div>
+                    <h2 id="dashboard-task-title" tabindex="-1" @ref="_taskHeading">Taskuri</h2>
+                    @if (_view == DashboardView.WeeklyFocus)
+                    {
+                        <p>@(_showCurrentOverview ? "În lucru sau cu termen în săptămâna curentă" : "Cu termen sau finalizate în perioada selectată")</p>
+                    }
+                    else if (_deadline is DateOnly deadline)
+                    {
+                        <p>Cu termen pe @deadline.ToString("dd.MM.yyyy")</p>
+                    }
+                </div>
+            </div>
+            @if (_showCurrentOverview)
+            {
+                <div class="dashboard-views" role="group" aria-label="Liste de taskuri">
+                    <button type="button" aria-pressed="@IsSelected(DashboardView.WeeklyFocus)"
+                            @onclick="() => SelectView(DashboardView.WeeklyFocus)">Focus săptămânal</button>
+                    @foreach (var metric in Metrics)
+                    {
+                        <button type="button" aria-pressed="@IsSelected(metric.View)"
+                                @onclick="() => SelectView(metric.View)">@metric.Label</button>
+                    }
+                </div>
+            }
+            else if (_deadline.HasValue)
+            {
+                <div class="dashboard-views">
+                    <button type="button" @onclick="() => SelectView(DashboardView.WeeklyFocus)">Toată perioada</button>
+                </div>
+            }
+            <TaskList @key="(_period, _view, _deadline)" LoadPage="LoadTasksAsync" RefreshVersion="_taskListVersion" Context="rows">
+                <TaskCards Rows="rows" SelectedId="_taskId" OnOpen="OpenTask" />
+            </TaskList>
+        </section>
+    }
+</div>
+
+@if (_taskId is int taskId)
+{
+    <TaskPanel @key="taskId" TaskId="taskId" OnClose="CloseTask" OnSaved="RefreshAsync" OnOpen="OpenTask" />
+}
+
+@code {
+    private static readonly CultureInfo Romanian = CultureInfo.GetCultureInfo("ro-RO");
+    private static readonly (DashboardView View, string Label, string Icon, string? Tone)[] Metrics =
+    [
+        (DashboardView.All, "Total taskuri", "bi-list-task", null),
+        (DashboardView.InProgress, "În lucru", "bi-kanban", "dashboard-metric-progress"),
+        (DashboardView.Urgent, "Urgente", "bi-lightning-charge", "metric-urgent"),
+        (DashboardView.Overdue, "Termene depășite", "bi-exclamation-circle", "metric-overdue"),
+        (DashboardView.Upcoming, "Următoarele 7 zile", "bi-calendar-event", "dashboard-metric-upcoming")
+    ];
+
+    [SupplyParameterFromQuery(Name = "saptamana")]
+    private string? Week { get; set; }
+
+    [SupplyParameterFromQuery(Name = "de-la")]
+    private string? From { get; set; }
+
+    [SupplyParameterFromQuery(Name = "pana-la")]
+    private string? To { get; set; }
+
+    private (DateOnly Start, DateOnly End)? _period;
+    private bool _showCurrentOverview;
+    private DashboardOverview? _overview;
+    private List<DashboardDeadline>? _deadlines;
+    private List<DashboardMeeting>? _meetings;
+    private DashboardView _view = DashboardView.WeeklyFocus;
+    private DateOnly? _deadline;
+    private ElementReference _taskHeading;
+    private bool _focusTasks;
+    private int _periodLoadVersion;
+    private int _taskListVersion;
+    private int? _taskId;
+
+    protected override Task OnParametersSetAsync()
+    {
+        var currentWeek = PlannerWorkspace.GetWeekStart(DateOnly.FromDateTime(Clock.GetLocalNow().DateTime));
+        var period = ReadPeriod(currentWeek);
+        var showCurrentOverview = From is null && To is null && period?.Start == currentWeek;
+        if (_period == period && _showCurrentOverview == showCurrentOverview)
+        {
+            return Task.CompletedTask;
+        }
+
+        _period = period;
+        _showCurrentOverview = showCurrentOverview;
+        _deadlines = null;
+        _meetings = null;
+        SelectView(DashboardView.WeeklyFocus);
+        return RefreshAsync();
+    }
+
+    private (DateOnly Start, DateOnly End)? ReadPeriod(DateOnly currentWeek)
+    {
+        if (From is not null || To is not null)
+        {
+            return TryReadDate(From, out var start) && TryReadDate(To, out var end) && start <= end
+                ? (start, end) : null;
+        }
+
+        var weekStart = TryReadDate(Week, out var day) && day < currentWeek
+            ? PlannerWorkspace.GetWeekStart(day) : currentWeek;
+        return (weekStart, weekStart.AddDays(6));
+    }
+
+    private static bool TryReadDate(string? value, out DateOnly date) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusTasks)
+        {
+            _focusTasks = false;
+            await _taskHeading.FocusAsync();
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var version = ++_periodLoadVersion;
+        if (_period is not { } period)
+        {
+            return;
+        }
+
+        var overview = _showCurrentOverview ? Workspace.GetDashboardOverviewAsync() : null;
+        var deadlines = _showCurrentOverview ? null : Workspace.GetDashboardPeriodDeadlinesAsync(period.Start, period.End);
+        var meetings = MeetingsService.GetPeriodAsync(period.Start, period.End);
+        await Task.WhenAll((Task?)overview ?? deadlines!, meetings);
+        if (version != _periodLoadVersion)
+        {
+            return;
+        }
+
+        _overview = overview is null ? null : await overview;
+        _deadlines = _overview?.Deadlines ?? await deadlines!;
+        _meetings = await meetings;
+        _taskListVersion++;
+    }
+
+    private Task<TaskListPage> LoadTasksAsync(TaskFilters filters, int page)
+    {
+        var period = _period!.Value;
+        return _showCurrentOverview ? Workspace.GetDashboardAsync(filters, page, _view, _deadline)
+            : Workspace.GetDashboardPeriodTasksAsync(filters, page, period.Start, period.End, _deadline);
+    }
+
+    private string IsSelected(DashboardView view) => _view == view && _deadline is null ? "true" : "false";
+
+    private void SelectView(DashboardView view, DateOnly? deadline = null, bool jump = false)
+    {
+        _view = view;
+        _deadline = deadline;
+        _focusTasks = jump;
+        CloseTask();
+    }
+
+    private void OpenTask(int taskId) => _taskId = taskId;
+    private void CloseTask() => _taskId = null;
+}

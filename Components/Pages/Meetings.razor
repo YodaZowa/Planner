@@ -1,0 +1,16 @@
+@page "/intalniri"
+@attribute [Authorize]
+@inject NavigationManager Navigation
+
+@code {
+    [SupplyParameterFromQuery(Name = "client")] private int? ClientId { get; set; }
+    [SupplyParameterFromQuery(Name = "project")] private int? ProjectId { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        var destination = ProjectId is int projectId ? $"/proiecte/{projectId}?tab=intalniri"
+            : ClientId is int clientId ? $"/clienti/{clientId}?tab=intalniri"
+            : "/clienti";
+        Navigation.NavigateTo(destination, replace: true);
+    }
+}
